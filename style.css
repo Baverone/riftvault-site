@@ -600,6 +600,12 @@ h1.pgt { margin: 0; font-size: clamp(21px, 2.6vw, 27px); font-weight: 700; lette
 .pag-foto.verde { border-color: var(--ok); }
 .pag-foto.amarelo { border-color: var(--warn); }
 .pag-foto.vermelho { border-color: var(--bad); }
+/* A Coleção conta por foto (2026-11-28): a foto nova espera que o Claude a leia;
+   a foto antiga é de outras cartas e tem de ser tirada outra vez. */
+.pag-foto.por-ler { border-color: #4a90e2; }
+.pag-foto.antiga { border-color: var(--bad); border-style: dashed; }
+#runas-vista .pag-foto { grid-column: span 1; }
+#runas-vista .pag-grelha { grid-template-columns: 1fr; }
 .pag-cab {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   margin-bottom: 6px; font-size: 12px;
@@ -618,6 +624,7 @@ h1.pgt { margin: 0; font-size: clamp(21px, 2.6vw, 27px); font-weight: 700; lette
 }
 /* O botão que ele tem de carregar destaca-se na cor da página. */
 .pag-foto.vermelho .pag-cam { background: var(--bad); border-color: var(--bad); color: #200; font-weight: 600; }
+.pag-foto.antiga .pag-cam { background: var(--bad); border-color: var(--bad); color: #200; font-weight: 600; }
 .pag-foto.amarelo .pag-cam { background: var(--warn); border-color: var(--warn); color: #201500; font-weight: 600; }
 .pag-grelha {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));

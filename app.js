@@ -299,6 +299,9 @@ const PAGINA = {
     sub: 'A sequência do master set e a coleção extra, edição a edição. '
        + 'Os <b>+</b> e <b>−</b> mexem nas cópias que estão nos binders de coleção.',
     sub_ro: 'A sequência do master set e a coleção extra, edição a edição.',
+    // A Coleção conta por foto (2026-11-28): não há `+` nem `−`.
+    sub_foto: 'A sequência do master set e a coleção extra, edição a edição. '
+       + 'Cada página do binder conta pela <b>foto</b>: tira-a e pede ao Claude para a ler.',
     ajuda: '<p>A barra do <b>master set</b> conta só a sequência da edição, a playset e com '
          + 'as runas numeradas incluídas. A <b>coleção extra</b> — artes alternativas (a '
          + 'playset), sobrenumeradas e promos (1 de cada) — aparece na grelha em blocos '
@@ -555,7 +558,7 @@ function renderCabecalho(sec, sub) {
   // que «os + e − mexem nas cópias», numa página onde eles não existem de
   // propósito. Onde não há versão de leitura, o texto serve nos dois.
   $('#pg-sub').innerHTML = (s && s.desc)
-    || (!state.editable && p.sub_ro) || p.sub || '';
+    || (state.porFoto && p.sub_foto) || (!state.editable && p.sub_ro) || p.sub || '';
   // O grupo só entra quando ACRESCENTA: «Início › Decks › Decks» lia-se como
   // um erro de contagem, e é o que acontece sempre que a secção dá o nome ao
   // grupo dela.
@@ -1083,6 +1086,9 @@ async function boot() {
   // por uma versão antiga continua a ser lido pelo lado restritivo.
   const meu = !state.conta || state.conta.editavel !== false;
   state.editable = !!state.index.editable && meu;
+  // A COLEÇÃO CONTA POR FOTO (André, 2026-11-28, decisão 132): sem `+` nem `−`
+  // no modo edição — a foto é que diz quantas cartas estão na página.
+  state.porFoto = state.editable && !!state.index.por_foto;
   renderConta();
   state.imageMode = state.index.image_mode || 'local';
   document.body.classList.toggle('readonly', !state.editable);
@@ -1331,9 +1337,23 @@ async function renderRunasVista(reler = false) {
   if (!v || !(v.runas || []).length) { el.innerHTML = ''; return; }
   // Os tiles vão directos na grelha (o `#runas-vista` é uma `.grid`), sem o
   // `.group.multi`: um grupo de 6 colunas não cabe no telemóvel.
-  el.innerHTML = runasHead(v) + runasAviso() + v.runas.map(x => runaTile(x, v)).join('');
+  // Numa edição, no modo edição, cada runa é uma PÁGINA do binder (2026-11-28,
+  // a Coleção conta por foto: «também quero que peças foto das Runas Alt
+  // Art»): 12 bolsas, pela ordem do contador — Fury 1 … Order 6. Em «Todas»
+  // não há páginas, como não há botões.
+  const tiles = v.runas.map(x => {
+    const t = runaTile(x, v);
+    if (!state.fotosPag || !v.set_id) return t;
+    const n = ORDEM_DAS_RUNAS.indexOf(x.card_key.replace(/ rune$/, '')) + 1;
+    return n > 0 ? paginaHTML(v.set_id, 'runas', n, [`runa:${x.card_key}`], t) : t;
+  });
+  el.innerHTML = runasHead(v) + runasAviso() + tiles.join('');
   ligarRunas();
+  refrescarPaginas();
 }
+
+/* A ordem das runas no binder, a do `metrics.ORDEM_DOS_DOMINIOS`. */
+const ORDEM_DAS_RUNAS = ['fury', 'calm', 'mind', 'body', 'chaos', 'order'];
 
 /* A QUINTA SECÇÃO DAS FALTAS (2026-11-23): as runas que faltam, pelo contador
    DELE (o número de cada edição contra as 12 de cada). Numa edição, as dela,
@@ -1435,7 +1455,7 @@ function runaTile(x, v, semBotoes = false) {
   const sem = x.sem_retiradas !== x.total ? ` (${x.sem_retiradas} sem as retiradas)` : '';
   const onde = v && v.set_id ? 'nesta edição' : 'na coleção';
   const botoes = semBotoes ? ''
-    : state.runas && state.runas.editable && x.contador != null && v && v.set_id
+    : state.runas && state.runas.editable && !state.porFoto && x.contador != null && v && v.set_id
     ? `<div class="steppers runa">
       <button class="step minus" data-runa-delta="-1" ${n > 0 ? '' : 'disabled'}
               aria-label="menos uma no teu contador de ${escapeAttr(x.name)} em ${escapeAttr(v.set_id)}"
@@ -1521,6 +1541,7 @@ async function runasDispensar() {
    não se marca nada como velho. */
 async function runaAjustar(ck, sid, delta) {
   if (!state.editable || !state.runas || !state.runas.editable) return;
+  if (state.porFoto) { toast(AVISO_POR_FOTO, { ms: 4000 }); return; }
   // Sem edição aberta não há célula onde contar — em «Todas» não há botões.
   if (!sid) return;
   const v = runasDaEdicao();
@@ -1672,11 +1693,11 @@ function tileHTML(g, p, comUso = false, modoFoil = false) {
       <span class="badge">${badge}</span>
     </div>
     <div class="tname" title="${escapeAttr(p.name)}">${escapeHTML(p.name)}</div>
-    <div class="steppers">
+    ${state.porFoto ? '' : `<div class="steppers">
       <button class="step minus" data-act="-1" aria-label="menos uma de ${escapeAttr(p.name)}"
               ${qtyNormais(p.id) <= 0 ? 'disabled' : ''}>−</button>
       ${maisNormalHTML(p.id)}
-    </div>
+    </div>`}
     <div class="playset ${play.target > 0 && play.owned >= play.target ? 'is-done' : ''}"
          data-kind="${g.is_token ? 'token' : 'jogável'}"
          ${p.price != null ? `data-price="${p.price}"` : ''}>
@@ -1972,7 +1993,7 @@ function foilLinha(pid) {
   const f = state.foil.get(pid) || 0;
   const t = state.foilAlvo.get(pid) || 0;
   const feito = maisChegou(f, t);
-  const controlos = state.editable ? `<span class="steppers foil">
+  const controlos = state.editable && !state.porFoto ? `<span class="steppers foil">
       <button class="step minus" data-foil="-1" aria-label="menos uma foil"
               ${f <= 0 ? 'disabled' : ''}>−</button>
       ${maisFoilHTML(pid, f, t)}
@@ -2049,6 +2070,7 @@ function qtyNormais(pid) {
    contadores, cada um com a sua rota. */
 async function foilAjustar(pid, delta) {
   if (!state.editable || !state.foilOk.has(pid)) return;
+  if (state.porFoto) { toast(AVISO_POR_FOTO, { ms: 4000 }); return; }
   const antes = state.foil.get(pid) || 0;
   const novo = Math.max(0, Math.min(antes + delta, foilLimite()));
   if (novo === antes) return;
@@ -2368,7 +2390,7 @@ const BLOCO_BINDER = 'master';
    número de cartas por página é o da pasta, não o da janela. Recomeça em cada
    edição, como as filas do master set. */
 const BINDER_PAGINA_FILA = 4;
-const PAGINAS_DO_BLOCO = { overnumbered: 12, alt_art: 4 };
+const PAGINAS_DO_BLOCO = { overnumbered: 12, alt_art: 4, special: 12 };
 
 /* As filas do binder só valem com a SEQUÊNCIA INTEIRA no ecrã.
    Qualquer filtro — a procura, «Faltas», «só artes base», os tipos — esconde
@@ -2438,6 +2460,23 @@ function render() {
     // dentro do seu rebordo. Sem isto, o HTML é o de sempre.
     const pag = state.fotosPag && (filasDoBinder || emPaginas) && FOTO_PAGINA[b.id]
       ? paginador(b.id, FOTO_PAGINA[b.id], pedacos) : null;
+    // No master set a página não é só a posição a dividir por 4: os
+    // battlefields vão 12 por página (`paginasDoMaster`). Calcula-se por edição.
+    const paginaDe = new Map();
+    if (pag && b.id === BLOCO_BINDER) {
+      const porEdicao = new Map();
+      for (const g of grupos) {
+        for (const p of visiblePrintings(g).filter(x => (x.block || 'master') === b.id)) {
+          const sid = g.set || state.setId;
+          if (!porEdicao.has(sid)) porEdicao.set(sid, []);
+          porEdicao.get(sid).push([p.id, g.type === 'Battlefield']);
+        }
+      }
+      for (const itens of porEdicao.values()) {
+        const nums = paginasDoMaster(itens.map(x => x[1]));
+        itens.forEach(([pid], i) => paginaDe.set(pid, nums[i]));
+      }
+    }
     for (const g of grupos) {
       const list = visiblePrintings(g).filter(p => (p.block || 'master') === b.id);
       if (!list.length) continue;
@@ -2472,7 +2511,7 @@ function render() {
         list.forEach((p, i) => {
           state.tiles.push(p.id);
           const h = `<div class="group">${tileHTML(g, p, i === 0)}</div>`;
-          if (pag) pag.por(g.set || state.setId, naEdicao, p.id, h);
+          if (pag) pag.por(g.set || state.setId, naEdicao, p.id, h, paginaDe.get(p.id));
           else pedacos.push(h);
           naEdicao++;
           if (naEdicao === BINDER_PRIMEIRA) {
@@ -2582,21 +2621,59 @@ function chavePagina(set, bloco, n) { return `${set}|${bloco}|${n}`; }
 /* O estado de UMA página: `vermelho` sem foto; `verde` se as impressões são as
    da foto e cada uma tem as mesmas cópias (na Coleção e foil); `amarelo` com
    qualquer diferença. `deltas`: printing_id -> {q, f}, o que mudou desde a foto. */
-function estadoPagina(ids, foto) {
+function estadoPagina(ids, foto,
+                      qtdDe = id => [state.qty.get(id) || 0, state.foil.get(id) || 0]) {
   const deltas = new Map();
   if (!foto) return { estado: 'vermelho', deltas };
-  let igual = ids.length === foto.ids.length && ids.every((id, i) => id === foto.ids[i]);
+  // As cartas da página já não são as da foto (as promos -P saíram, a grelha
+  // mudou): a foto não se pode ler nem validar nada — tira-se outra.
+  const mesmas = ids.length === foto.ids.length && ids.every((id, i) => id === foto.ids[i]);
+  if (!mesmas) return { estado: 'antiga', deltas };
+  // POR LER (2026-11-28, a Coleção conta por foto): ganha ao verde e ao
+  // amarelo — os números ainda não são os da foto. Uma foto de um servidor
+  // anterior não traz o `lida` e conta como lida.
+  if (foto.lida === false) return { estado: 'por-ler', deltas };
+  let igual = true;
   for (const id of ids) {
     const [q0, f0] = (foto.qtd && foto.qtd[id]) || [0, 0];
-    const q = (state.qty.get(id) || 0) - q0;
-    const f = (state.foil.get(id) || 0) - f0;
+    const [qa, fa] = qtdDe(id);
+    const q = qa - q0;
+    const f = fa - f0;
     if (q || f) { deltas.set(id, { q, f }); igual = false; }
   }
   return { estado: igual ? 'verde' : 'amarelo', deltas };
 }
 
+/* A quantidade de uma página de runa: o contador dele nessa edição. */
+function qtdDaRuna(set) {
+  return id => {
+    const e = state.runas && state.runas.por_edicao && state.runas.por_edicao[set];
+    const x = e && e.runas.find(r => `runa:${r.card_key}` === id);
+    return [x ? (x.contador || 0) : 0, 0];
+  };
+}
+
 /* Junta os tiles de uma página e escreve-a quando ela fecha. `naEdicao` é a
    posição da impressão na edição (antes dela), e é ela que diz a página. */
+/* A página de cada impressão do MASTER SET, pela ordem da pasta (André,
+   2026-11-28: «a página leva 12 cartas / se forem mais que 12 battlefields tem
+   que ser 2 páginas»). As cartas vão 4 por página (3 cópias de cada); os
+   battlefields, 1 de cada, enchem páginas de 12 — começam numa página nova e a
+   carta a seguir a eles também. Recebe, por ordem, se cada impressão é um
+   battlefield. */
+function paginasDoMaster(battlefields) {
+  const out = [];
+  let pagina = 0, nesta = 0, cabe = 0, eraBf = null;
+  for (const bf of battlefields) {
+    const porPagina = bf ? 12 : 4;
+    if (eraBf !== bf || nesta >= cabe) { pagina++; nesta = 0; cabe = porPagina; }
+    out.push(pagina);
+    nesta++;
+    eraBf = bf;
+  }
+  return out;
+}
+
 function paginador(bloco, porPagina, pedacos) {
   let set = null, n = 0, ids = [], html = [];
   const fechar = () => {
@@ -2604,8 +2681,8 @@ function paginador(bloco, porPagina, pedacos) {
     ids = []; html = [];
   };
   return {
-    por(setId, naEdicao, pid, h) {
-      const nova = Math.floor(naEdicao / porPagina) + 1;
+    por(setId, naEdicao, pid, h, pagina = null) {
+      const nova = pagina || Math.floor(naEdicao / porPagina) + 1;
       if (setId !== set || nova !== n) { fechar(); set = setId; n = nova; }
       ids.push(pid); html.push(h);
     },
@@ -2616,7 +2693,7 @@ function paginador(bloco, porPagina, pedacos) {
 function paginaHTML(set, bloco, n, ids, tiles) {
   return `<section class="pag-foto" data-chave="${escapeHTML(chavePagina(set, bloco, n))}"
     data-set="${escapeHTML(set)}" data-bloco="${escapeHTML(bloco)}" data-pagina="${n}"
-    data-ids="${escapeHTML(ids.join(' '))}">
+    data-ids="${escapeHTML(ids.join('|'))}">
     <header class="pag-cab"><b>página ${n}</b> <span class="pag-estado"></span>
       <span class="pag-botoes"><button type="button" class="pag-ver" hidden>🖼 ver foto</button><button
         type="button" class="pag-cam">📷 tirar foto</button></span></header>
@@ -2637,17 +2714,23 @@ function sinal(n) { return n > 0 ? `+${n}` : `−${-n}`; }
    qual mudou, e não se nota. */
 function refrescarPaginas() {
   if (!state.fotosPag) return;
-  for (const sec of document.querySelectorAll('#grid .pag-foto')) {
-    const ids = sec.dataset.ids.split(' ');
+  for (const sec of document.querySelectorAll('#grid .pag-foto, #runas-vista .pag-foto')) {
+    // O `data-ids` leva espaços dentro dos ids das runas (`runa:fury rune`),
+    // por isso separa-se pelo `|`.
+    const ids = sec.dataset.ids.split('|');
     const foto = state.fotosPag.get(sec.dataset.chave) || null;
-    const { estado, deltas } = estadoPagina(ids, foto);
-    sec.classList.remove('verde', 'amarelo', 'vermelho');
+    const { estado, deltas } = sec.dataset.bloco === 'runas'
+      ? estadoPagina(ids, foto, qtdDaRuna(sec.dataset.set))
+      : estadoPagina(ids, foto);
+    sec.classList.remove('verde', 'amarelo', 'vermelho', 'por-ler', 'antiga');
     sec.classList.add(estado);
     const quando = foto ? dataCurta(foto.tirada_em) : '';
     sec.querySelector('.pag-estado').textContent =
       estado === 'vermelho' ? '🔴 sem foto'
-        : estado === 'verde' ? `🟢 foto de ${quando} · tudo igual`
-          : `🟡 mudou depois da foto de ${quando}`;
+        : estado === 'antiga' ? '🔴 foto antiga — a página mudou, tira outra'
+          : estado === 'por-ler' ? `🔵 foto de ${quando} por ler`
+            : estado === 'verde' ? `🟢 foto de ${quando} · tudo igual`
+              : `🟡 mudou depois da foto de ${quando}`;
     const ver = sec.querySelector('.pag-ver');
     ver.hidden = !foto;
     if (foto) ver.dataset.foto = foto.id;
@@ -2680,7 +2763,7 @@ async function enviarFotoPagina(sec, ficheiro) {
   corpo.append('set_id', sec.dataset.set);
   corpo.append('bloco', sec.dataset.bloco);
   corpo.append('pagina', sec.dataset.pagina);
-  corpo.append('ids', JSON.stringify(sec.dataset.ids.split(' ')));
+  corpo.append('ids', JSON.stringify(sec.dataset.ids.split('|')));
   try {
     const r = await fetch('api/fotos_paginas', { method: 'POST', headers: semTipo(cabecalhos()), body: corpo });
     // Um 413 ou um 502 do túnel vem em HTML, não em JSON.
@@ -2691,6 +2774,8 @@ async function enviarFotoPagina(sec, ficheiro) {
     // no PC, a CLI), passam a ser as do ecrã — senão a página acabada de
     // fotografar saía amarela com um delta inventado (revisão final).
     for (const [pid, [q, f]] of Object.entries(j.qtd || {})) {
+      // Uma página de runa traz o contador dele, não uma impressão.
+      if (pid.startsWith('runa:')) { runaPorContador(pid.slice(5), j.set_id, q); continue; }
       if ((state.qty.get(pid) || 0) === q && (state.foil.get(pid) || 0) === f) continue;
       state.qty.set(pid, q);
       if (f) state.foil.set(pid, f); else state.foil.delete(pid);
@@ -2720,14 +2805,18 @@ function wireFotosPaginas() {
     const f = input.files && input.files[0];
     if (f && alvo) enviarFotoPagina(alvo, f);
   });
-  $('#grid').addEventListener('click', (e) => {
+  const clique = (e) => {
     const cam = e.target.closest('.pag-cam');
     if (cam) { alvo = cam.closest('.pag-foto'); input.value = ''; input.click(); return; }
     const ver = e.target.closest('.pag-ver');
     if (ver && ver.dataset.foto) {
       window.open(`api/fotos_paginas/${ver.dataset.foto}.jpg`, '_blank', 'noopener');
     }
-  });
+  };
+  $('#grid').addEventListener('click', clique);
+  // As páginas das runas (2026-11-28) vivem no bloco das runas, fora da grelha.
+  const runas = $('#runas-vista');
+  if (runas) runas.addEventListener('click', clique);
 }
 
 function renderProgress() {
@@ -3425,8 +3514,13 @@ function applyLocal(pid, delta) {
   refreshTiles(pid, ck);
 }
 
+/* O que se diz se algum caminho antigo ainda tentar um `+`/`−` com a Coleção a
+   contar por foto (o servidor recusa na mesma, com 409). */
+const AVISO_POR_FOTO = 'A Coleção conta por foto: tira uma foto à página e pede ao Claude para a ler.';
+
 async function adjust(pid, delta) {
   if (!state.editable) return;
+  if (state.porFoto) { toast(AVISO_POR_FOTO, { ms: 4000 }); return; }
   if (delta < 0 && (state.qty.get(pid) || 0) <= 0) return;
 
   const ck = state.meta.get(pid)?.card_key;
@@ -6651,6 +6745,8 @@ function feTile(x) {
    caminho». O «Chegou» não está aqui: vive no separador «Encomendas», como
    desde 2026-09-17. */
 function feEncHTML(x) {
+  // Sem Encomendas (2026-11-28, «tira as encomendas / já não preciso disso»).
+  if (state.porFoto) return '';
   const n = x.pending || 0;
   const linha = n
     ? `<b>${n}</b> já encomendada${n === 1 ? '' : 's'}${
