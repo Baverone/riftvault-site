@@ -604,6 +604,23 @@ h1.pgt { margin: 0; font-size: clamp(21px, 2.6vw, 27px); font-weight: 700; lette
    a foto antiga é de outras cartas e tem de ser tirada outra vez. */
 .pag-foto.por-ler { border-color: #4a90e2; }
 .pag-foto.antiga { border-color: var(--bad); border-style: dashed; }
+/* Uma carta COMPRADA depois da última foto (2026-12-09, «Falta atualizar»): a
+   página fica laranja até haver foto nova, e a carta comprada leva contorno. */
+.pag-foto.comprada { border-color: #f08a24; }
+.pag-foto.comprada .pag-cam { background: #f08a24; border-color: #f08a24; color: #201000; font-weight: 600; }
+.pag-comprada > .tile { outline: 3px solid #f08a24; outline-offset: 1px; }
+.por-atualizar {
+  margin: 0 0 12px; padding: 10px 14px; border-radius: 10px;
+  border: 2px solid #f08a24; background: rgba(240, 138, 36, .10); font-size: 14px;
+}
+.por-atualizar[hidden] { display: none; }
+.por-atualizar ul { margin: 6px 0 0; padding-left: 18px; }
+.por-atualizar li { margin: 3px 0; }
+.por-atualizar .pa-ir {
+  font: inherit; color: var(--accent); background: none; border: 0; padding: 0;
+  cursor: pointer; text-decoration: underline;
+}
+.por-atualizar .pa-outras { margin-top: 8px; color: var(--muted); }
 #runas-vista .pag-foto { grid-column: span 1; }
 #runas-vista .pag-grelha { grid-template-columns: 1fr; }
 .pag-cab {

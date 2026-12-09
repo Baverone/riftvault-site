@@ -53,6 +53,9 @@ const state = {
   // a última foto (`api/fotos_paginas.json`). `null` fora do modo edição — e
   // aí a grelha sai exactamente como sempre, sem rebordos.
   fotosPag: null,
+  // As cartas COMPRADAS cuja página falta fotografar (2026-12-09): printing_id
+  // -> {qty, comprada_em, codigo, nome, set_id}. Vêm com as fotos.
+  compradas: new Map(),
   // Os dois preços por impressão, em cêntimos. O da FOIL (2026-09-26, à tarde)
   // só existe nas que o CardTrader tem em foil: quem não está lá conta ao preço
   // da normal — o FALLBACK, que se marca na linha e faz do valor um piso.
@@ -1177,6 +1180,7 @@ async function loadSet(setId, { url = true } = {}) {
   state.imageMode = p.image_mode || state.imageMode;
   state.fotosPag = fotos ? new Map((fotos.paginas || []).map(
     f => [chavePagina(f.set_id, f.bloco, f.pagina), f])) : null;
+  state.compradas = new Map(((fotos && fotos.compradas) || []).map(c => [c.printing_id, c]));
 
   state.qty.clear(); state.play.clear(); state.targets.clear();
   state.blocks.clear(); state.meta.clear(); state.counting.clear();
@@ -2713,7 +2717,8 @@ function sinal(n) { return n > 0 ? `+${n}` : `−${-n}`; }
    umas 80 páginas por edição: refazê-las todas é mais simples do que saber
    qual mudou, e não se nota. */
 function refrescarPaginas() {
-  if (!state.fotosPag) return;
+  if (!state.fotosPag) { renderPorAtualizar([]); return; }
+  const porAtualizar = [];
   for (const sec of document.querySelectorAll('#grid .pag-foto, #runas-vista .pag-foto')) {
     // O `data-ids` leva espaços dentro dos ids das runas (`runa:fury rune`),
     // por isso separa-se pelo `|`.
@@ -2722,29 +2727,110 @@ function refrescarPaginas() {
     const { estado, deltas } = sec.dataset.bloco === 'runas'
       ? estadoPagina(ids, foto, qtdDaRuna(sec.dataset.set))
       : estadoPagina(ids, foto);
-    sec.classList.remove('verde', 'amarelo', 'vermelho', 'por-ler', 'antiga');
+    sec.classList.remove('verde', 'amarelo', 'vermelho', 'por-ler', 'antiga', 'comprada');
     sec.classList.add(estado);
     const quando = foto ? dataCurta(foto.tirada_em) : '';
-    sec.querySelector('.pag-estado').textContent =
-      estado === 'vermelho' ? '🔴 sem foto'
+    const comp = compradasDaPagina(ids, foto);
+    // Uma carta comprada depois da última foto põe a página «por atualizar»
+    // (2026-12-09), por cima do verde, do amarelo e do «por ler»: os números
+    // ainda não têm a carta nova. Sem foto nenhuma continua vermelha.
+    if (comp.length && estado !== 'vermelho') sec.classList.add('comprada');
+    sec.querySelector('.pag-estado').textContent = comp.length
+      ? `${estado === 'vermelho' ? '🔴 sem foto' : '🟠 falta atualizar'} · ${
+        comp.length === 1 ? 'comprada' : 'compradas'}: ${comp.map(c => c.nome).join(', ')}`
+      : estado === 'vermelho' ? '🔴 sem foto'
         : estado === 'antiga' ? '🔴 foto antiga — a página mudou, tira outra'
           : estado === 'por-ler' ? `🔵 foto de ${quando} por ler`
             : estado === 'verde' ? `🟢 foto de ${quando} · tudo igual`
               : `🟡 mudou depois da foto de ${quando}`;
+    if (comp.length) {
+      porAtualizar.push({ sec, set: sec.dataset.set, bloco: sec.dataset.bloco,
+                          pagina: Number(sec.dataset.pagina), cartas: comp });
+    }
     const ver = sec.querySelector('.pag-ver');
     ver.hidden = !foto;
     if (foto) ver.dataset.foto = foto.id;
     // A carta que mudou: contorno e o delta, no `.group` — o `refreshTiles`
     // reescreve as classes do `.tile` e apagava a marca.
     for (const grp of sec.querySelectorAll('.pag-grelha > .group')) {
-      const d = deltas.get(grp.querySelector('.tile')?.dataset.pid);
+      const pid = grp.querySelector('.tile')?.dataset.pid;
+      const d = deltas.get(pid);
       grp.classList.toggle('pag-mudou', !!d);
       if (d) {
         grp.dataset.delta = [d.q ? sinal(d.q) : '', d.f ? `${sinal(d.f)} foil` : '']
           .filter(Boolean).join(' ');
       } else delete grp.dataset.delta;
+      grp.classList.toggle('pag-comprada', comp.some(c => c.printing_id === pid));
     }
   }
+  renderPorAtualizar(porAtualizar);
+}
+
+/* As compradas de uma página que a última foto ainda não apanhou: compradas
+   DEPOIS dela, ou sem foto nenhuma. As datas são ISO em UTC e comparam-se
+   como texto. */
+function compradasDaPagina(ids, foto) {
+  const desde = (foto && foto.tirada_em) || '';
+  const out = [];
+  for (const id of ids) {
+    const c = state.compradas.get(id);
+    if (c && (c.comprada_em || '') > desde) out.push(c);
+  }
+  return out;
+}
+
+const BLOCO_NOME = { master: 'master set', overnumbered: 'sobrenumeradas',
+                     alt_art: 'Alt Art', special: 'promos', runas: 'runas' };
+
+/* O aviso no topo da Coleção (André, 2026-12-09: «Falta atualizar e quais as
+   páginas»): as páginas desta vista com cartas compradas por fotografar, e as
+   compradas que não estão nela (outra edição, ou um filtro a esconder a
+   página). Só no modo edição: sem fotos não há páginas. */
+function renderPorAtualizar(paginas) {
+  const el = $('#por-atualizar');
+  if (!el) return;
+  const vistas = new Set(paginas.flatMap(p => p.cartas.map(c => c.printing_id)));
+  const fora = [...state.compradas.values()].filter(c => !vistas.has(c.printing_id)
+    && !paginaJaFotografada(c));
+  if (!state.fotosPag || (!paginas.length && !fora.length)) {
+    el.hidden = true; el.innerHTML = ''; return;
+  }
+  const n = paginas.length;
+  const linhas = paginas.map((p, i) => `<li><button type="button" class="pa-ir" data-i="${i}">
+      <b>${escapeHTML(p.set)}</b> · ${escapeHTML(BLOCO_NOME[p.bloco] || p.bloco)} ·
+      página ${p.pagina}</button> — ${p.cartas.map(c =>
+        `${escapeHTML(c.nome)} <code>${escapeHTML(c.codigo)}</code>`).join(', ')}</li>`);
+  const porEdicao = new Map();
+  for (const c of fora) {
+    if (!porEdicao.has(c.set_id)) porEdicao.set(c.set_id, []);
+    porEdicao.get(c.set_id).push(c);
+  }
+  const outras = [...porEdicao].map(([sid, cs]) => {
+    const aqui = sid === state.setId || state.setId === TODAS;
+    return `<li>${aqui ? `<b>${escapeHTML(sid)}</b>`
+        : `<a href="#colecao/${encodeURIComponent(sid)}">${escapeHTML(sid)}</a>`} — ${
+      cs.map(c => `${escapeHTML(c.nome)} <code>${escapeHTML(c.codigo)}</code>`).join(', ')}${
+      aqui ? ' <small>(a página não está no ecrã: tira o filtro)</small>' : ''}</li>`;
+  });
+  el.innerHTML = `<b>Falta atualizar</b> — ${n
+      ? `${n === 1 ? '1 página tem' : `${n} páginas têm`} cartas compradas que a última foto não apanhou. Tira uma foto nova a cada uma.`
+      : 'há cartas compradas por fotografar.'}
+    ${linhas.length ? `<ul>${linhas.join('')}</ul>` : ''}
+    ${outras.length ? `<div class="pa-outras">${n ? 'Noutras edições' : 'Onde'}:<ul>${outras.join('')}</ul></div>` : ''}`;
+  el.hidden = false;
+  el.querySelectorAll('.pa-ir').forEach(b => {
+    b.onclick = () => paginas[Number(b.dataset.i)].sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+/* Uma comprada cuja página já tem uma foto tirada DEPOIS da compra não está
+   por atualizar, mesmo que a página não esteja no ecrã. Sem saber a página
+   (outra edição), procura-se uma foto com essa carta. */
+function paginaJaFotografada(c) {
+  for (const f of state.fotosPag ? state.fotosPag.values() : []) {
+    if ((f.ids || []).includes(c.printing_id) && (f.tirada_em || '') >= (c.comprada_em || '')) return true;
+  }
+  return false;
 }
 
 /* O CSRF do `cabecalhos()`, sem o `Content-Type`: o do `multipart` (com a
