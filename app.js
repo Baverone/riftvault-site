@@ -243,6 +243,8 @@ const NAV = [
   { grupo: 'Coleção', itens: [
     { sec: 'colecao', ico: 'colecao', rot: 'Coleção', nota: 'a grelha, por edição' },
     { sec: 'faltas-edicao', ico: 'faltas', rot: 'Faltas', nota: 'o que falta, por bloco' },
+    // (20/12/2026) «faz uma aba (...) para as wantlists / por cor / custo de mana»
+    { sec: 'wantlist', ico: 'faltas', rot: 'Wantlist', nota: 'por cor e custo' },
     { sec: 'a-mais', ico: 'amais', rot: 'A mais', nota: 'excedente e libertadas' },
     { sec: 'selado', ico: 'selado', rot: 'Produto Selado',
       nota: 'displays, cases, decks, bundles' },
@@ -349,6 +351,16 @@ const PAGINA = {
          + '<p>As <b>runas não se contam</b>: o Rune Pool diz só quantas são e organizas-'
          + 'las à mão. Por isso o «tenho» é de 54 e não de 66.</p>'
          + ajudaListasDeCompra(),
+  },
+  'wantlist': {
+    sub: 'As faltas do master set por cor e por custo de energia, como as '
+       + 'cartas estão arrumadas numa loja.',
+    ajuda: '<p>São as mesmas cartas e os mesmos números do bloco <b>Master set</b> das '
+         + '<a href="#faltas-edicao">Faltas</a>, arrumados de outra maneira: primeiro as '
+         + 'cartas de uma cor (Fury, Calm, Mind, Body, Chaos, Order), depois as de duas, e '
+         + 'dentro de cada cor pela energia, com as Legends no fim.</p>'
+         + '<p>Abre em <b>Raras e épicas</b>; em <b>Todas</b> entram também as comuns e '
+         + 'incomuns, que na tua Coleção contam em foil.</p>',
   },
   'faltas-edicao': {
     sub: 'O que falta para fechar cada edição, bloco a bloco, cada um com a sua '
@@ -5405,7 +5417,7 @@ function wireEncomendas() {
    seletor de edição, e no telemóvel o `<select>` dos decks) já acima do topo
    do ecrã. Um `scrollTo(0, 0)` não chegava: o salto do browser é DEPOIS do
    `boot()`. Com os dois nomes separados não há âncora nenhuma a apanhar. */
-const SECCOES = ['inicio', 'colecao', 'decks', 'faltas-edicao', 'a-mais', 'encomendas', 'venda', 'selado', 'torneios'];
+const SECCOES = ['inicio', 'colecao', 'decks', 'faltas-edicao', 'wantlist', 'a-mais', 'encomendas', 'venda', 'selado', 'torneios'];
 
 /* Desenha a secção e põe a rota no URL. `sub` é a sub-vista — a edição, o deck
    ou a lista de compra. Vazia, usa-se a última que ele escolheu. */
@@ -5480,6 +5492,12 @@ function abrirSubVista(name, sub) {
       loadDecks(sub).catch(err => erro('#deck-body', err));
     }
     else if (sub) abrirDeckOuLista(sub);
+    return;
+  }
+
+  if (name === 'wantlist') {
+    if (!state.wantlistCor) { loadWantlistCor().catch(err => erro('#wl-body', err)); return; }
+    renderWantlistCor();
     return;
   }
 
@@ -6153,6 +6171,68 @@ function renderStaples() {
    `totals_lists` e os quatro blocos vêm do `faltas_edicao.payload` e não
    sabem que esta metade existe. O cabeçalho conta-as à parte, e o número
    grande do separador continua a ser o das normais.                         */
+
+/* A WANTLIST POR COR E CUSTO (20/12/2026). O André: «faz uma aba (...) para as
+   wantlists / por cor / custo de mana». Os dados são o bloco Master set das
+   Faltas, arrumado no servidor (`wantlist_cor.py`); aqui só se filtra a
+   raridade (abre em «Raras e épicas») e se desenha. Sem preços. */
+async function loadWantlistCor() {
+  $('#wl-body').innerHTML = '<p class="empty">a carregar…</p>';
+  state.wantlistCor = await getJSON('api/wantlist_cor.json');
+  renderWantlistCor();
+}
+
+const WL_RARIDADES = [['raras', 'Raras e épicas'], ['todas', 'Todas']];
+
+function renderWantlistCor() {
+  const p = state.wantlistCor;
+  if (!p) return;
+  const modo = state.prefs.wlRaridade === 'todas' ? 'todas' : 'raras';
+  const fica = it => modo === 'todas' || it.rarity === 'rare' || it.rarity === 'epic';
+  const filtro = $('#wl-filtro');
+  filtro.innerHTML = WL_RARIDADES.map(([id, rot]) =>
+    `<button type="button" class="seg-btn${id === modo ? ' is-on' : ''}" data-wlr="${id}"`
+    + ` aria-pressed="${id === modo}">${rot}</button>`).join('');
+  filtro.onclick = ev => {
+    const b = ev.target.closest('button[data-wlr]');
+    if (!b) return;
+    state.prefs.wlRaridade = b.dataset.wlr;
+    savePrefs();
+    renderWantlistCor();
+  };
+  let cartas = 0, copias = 0;
+  const blocos = p.grupos.map(g => {
+    const itens = g.itens.filter(fica);
+    if (!itens.length) return '';
+    const custos = [];
+    for (const it of itens) {
+      const k = it.energy === null || it.energy === undefined ? 'Legend' : `Custo ${it.energy}`;
+      const ult = custos[custos.length - 1];
+      if (ult && ult.k === k) ult.itens.push(it); else custos.push({ k, itens: [it] });
+    }
+    const n = itens.reduce((s, it) => s + it.missing, 0);
+    cartas += itens.length; copias += n;
+    return `<section class="wlcor"><h2>${escapeHTML(g.rotulo)} <small>${n} `
+      + `cópia${n === 1 ? '' : 's'}</small></h2>`
+      + custos.map(c => `<div class="wlcusto"><h3>${escapeHTML(c.k)}</h3><ul class="wlls">`
+        + c.itens.map(wlItem).join('') + '</ul></div>').join('')
+      + '</section>';
+  }).join('');
+  $('#wl-head').innerHTML = `<p class="muted">${cartas} carta${cartas === 1 ? '' : 's'} · `
+    + `${copias} cópia${copias === 1 ? '' : 's'} em falta</p>`;
+  $('#wl-body').innerHTML = blocos || '<p class="empty">Não falta nada.</p>';
+}
+
+function wlItem(it) {
+  const src = state.imageMode === 'remote' ? (it.cdn || it.img) : (it.img || it.cdn);
+  const alt = state.imageMode === 'remote' ? (it.img || '') : (it.cdn || '');
+  const caminho = it.pending ? ` · ${it.pending} a caminho` : '';
+  return `<li>${src ? `<img src="${src}" alt="${escapeAttr(it.name)}" loading="lazy"`
+    + ` decoding="async" width="58" height="81"${alt ? ` data-fallback="${escapeAttr(alt)}"` : ''}>` : ''}`
+    + `<div><b>${escapeHTML(it.name)}</b><small>${escapeHTML(it.code || '')} · `
+    + `${escapeHTML(it.rarity || '')}</small><small>tens ${it.have} de ${it.target}`
+    + `${caminho} · <b class="falta">falta ${it.missing}</b></small></div></li>`;
+}
 
 async function loadFaltasEdicao(sub = '') {
   $('#fe-body').innerHTML = '<p class="empty">a carregar…</p>';
