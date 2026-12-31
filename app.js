@@ -1139,6 +1139,26 @@ async function boot() {
     : seccaoValida(r.sec) ? r.sec
     : seccaoValida(state.prefs.section) ? state.prefs.section : seccaoInicial();
   const sub = seccaoValida(r.sec) ? r.sub : '';
+  const urlDeAbertura = location.hash;
+
+  // O OUVIDO LIGA-SE ANTES DE ESPERAR PELAS CARTAS (2026-12-31). O menu já está
+  // no ecrã: com o ouvido só no fim, o clique de quem não espera mudava o URL e
+  // mais nada, e a página voltava sozinha à secção com que ia abrir. E se uma
+  // edição falhasse, o menu ficava morto.
+  //
+  // Uma ligação `#encomendas` dentro da página (a nota do deck), o botão
+  // «voltar» do browser e um endereço colado à mão entram todos por aqui.
+  const seguirRota = () => {
+    const h = lerHash();
+    if (seccaoValida(h.sec)) showSection(h.sec, h.sub, { url: false });
+    else if (seccaoValida(seccaoDaAncora(h.sec))) {
+      // Um clique normal já desce até à âncora; isto é para quando a secção
+      // dela não é a que está no ecrã.
+      if (seccaoNoEcra !== seccaoDaAncora(h.sec)) showSection(seccaoDaAncora(h.sec), '', { url: false });
+      irParaAncora(h.sec);
+    }
+  };
+  window.addEventListener('hashchange', () => { if (!aEscreverHash) seguirRota(); });
 
   // A Coleção carrega-se sempre à partida: é dela que saem as barras, o painel
   // e o `state.qty` que a secção Encomendas e o bloco das runas leem.
@@ -1148,22 +1168,14 @@ async function boot() {
   const wanted = daRota || edicaoInicial(state.prefs.set, state.index.sets);
   if (wanted) await loadSet(wanted, { url: false });
 
-  showSection(sec, sub);
+  // O que a pessoa escolheu entretanto manda sobre a secção com que a página ia
+  // abrir — mesmo que o `hashchange` do clique ainda venha a caminho.
+  if (seccaoNoEcra === null && location.hash !== urlDeAbertura) seguirRota();
+  if (seccaoNoEcra !== null) return;
+  // O menu fica como ela o deixou: fechar-lho agora punha o toque seguinte em
+  // cima do que está por baixo (no telemóvel, um separador de edição).
+  showSection(sec, sub, { fechaMenu: false });
   if (ancora) irParaAncora(ancora);
-
-  // Uma ligação `#encomendas` dentro da página (a nota do deck), o botão
-  // «voltar» do browser e um endereço colado à mão entram todos por aqui.
-  window.addEventListener('hashchange', () => {
-    if (aEscreverHash) return;
-    const h = lerHash();
-    if (seccaoValida(h.sec)) showSection(h.sec, h.sub, { url: false });
-    else if (seccaoValida(seccaoDaAncora(h.sec))) {
-      // Um clique normal já desce até à âncora; isto é para quando a secção
-      // dela não é a que está no ecrã.
-      if (seccaoNoEcra !== seccaoDaAncora(h.sec)) showSection(seccaoDaAncora(h.sec), '', { url: false });
-      irParaAncora(h.sec);
-    }
-  });
 }
 
 async function loadSet(setId, { url = true } = {}) {
@@ -5421,7 +5433,7 @@ const SECCOES = ['inicio', 'colecao', 'decks', 'faltas-edicao', 'wantlist', 'a-m
 
 /* Desenha a secção e põe a rota no URL. `sub` é a sub-vista — a edição, o deck
    ou a lista de compra. Vazia, usa-se a última que ele escolheu. */
-let seccaoNoEcra = null;
+let seccaoNoEcra = null;   // `null` até abrir a primeira
 
 /* Uma secção que existe E que se vê. As escondidas (2026-09-25) tratam-se como
    nomes que não existem — não há meio caminho: se o botão saiu, a rota
@@ -5438,7 +5450,7 @@ function seccaoInicial() {
   return SECCOES.find(seccaoValida) || 'colecao';
 }
 
-function showSection(name, sub = '', { url = true } = {}) {
+function showSection(name, sub = '', { url = true, fechaMenu = true } = {}) {
   if (!seccaoValida(name)) name = seccaoInicial();
   const mudou = name !== seccaoNoEcra;
   seccaoNoEcra = name;
@@ -5448,7 +5460,7 @@ function showSection(name, sub = '', { url = true } = {}) {
   marcarNav(name, sub);
   renderCabecalho(name, sub);
   if (url) escreverHash(name, sub);
-  fecharMenu();
+  if (fechaMenu) fecharMenu();
   // Quem muda de secção quer o princípio dela; quem só troca de edição fica
   // onde está.
   if (mudou) window.scrollTo(0, 0);
