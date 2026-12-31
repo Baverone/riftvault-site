@@ -423,8 +423,8 @@ const PAGINA = {
           + 'tens e o que não tens. Não entra na Coleção.',
     ajuda: '<p>A lista vem do <b>CardTrader</b>, que arruma os blueprints por '
          + '<b>categoria</b>: a 258 são as cartas e as outras são produto e acessórios. '
-         + 'Entram seis categorias — <i>Booster Boxes, Boosters, Bundles, Starter Decks, '
-         + 'Box Sets &amp; Displays, Complete Sets</i>. <b>Playmats, sleeves, moedas e '
+         + 'Entram sete categorias — <i>Booster Boxes, Boosters, Bundles, Starter Decks, '
+         + 'Box Sets, Complete Sets, Cases &amp; Displays</i>. <b>Playmats, sleeves, moedas e '
          + 'cartas oversized ficam de fora</b>: são acessórios de jogo, não produto selado. '
          + 'O cabeçalho diz quantos são.</p>'
          + '<p>Os <b>binders e os deck boxes</b> têm uma <b>secção à parte</b>, em baixo, '
